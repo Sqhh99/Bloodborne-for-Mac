@@ -464,6 +464,9 @@ std::string SymbolName(void* address) {
 }
 
 std::string ThreadName(void* handle) {
+    if (!handle) {
+        return "?";
+    }
     char name[64] = "?";
     pthread_getname_np((pthread_t)(uintptr_t)handle, name, sizeof(name));
     return name[0] ? name : "?";
@@ -477,37 +480,41 @@ void Scheduler::ReportChunkRace(const ChunkUser* other, const ChunkUser* self,
     if (n >= 8) {
         return;
     }
+    void* const self_caller = self->caller.load(std::memory_order_relaxed);
+    void* const self_thread = self->thread.load(std::memory_order_relaxed);
     if (other == self) {
         // This thread's own record: its caller was already overwritten by the guard, the
         // previous one is the use it is inside.
         std::fprintf(stderr,
                      "Scheduler: the recording chunk is used again by its own thread (#%u): %s "
                      "from %s, inside a use from %s\n",
-                     n + 1, ThreadName(self->thread).c_str(), SymbolName(self->caller).c_str(),
+                     n + 1, ThreadName(self_thread).c_str(), SymbolName(self_caller).c_str(),
                      SymbolName(previous_caller).c_str());
     } else {
         // The other side's record is its thread's: read once, it may leave its guard meanwhile.
-        void* const other_caller = other->caller;
-        void* const other_thread = other->thread;
+        void* const other_caller = other->caller.load(std::memory_order_relaxed);
+        void* const other_thread = other->thread.load(std::memory_order_relaxed);
         std::fprintf(stderr,
                      "Scheduler: two threads use the recording chunk at once (#%u): %s from %s, "
                      "while %s entered from %s\n",
-                     n + 1, ThreadName(self->thread).c_str(), SymbolName(self->caller).c_str(),
+                     n + 1, ThreadName(self_thread).c_str(), SymbolName(self_caller).c_str(),
                      ThreadName(other_thread).c_str(), SymbolName(other_caller).c_str());
 #ifdef __APPLE__
-        // Symbolised after OtherThreadFrames resumed the thread (dladdr may take a lock).
-        void* other_frames[32];
-        const int other_count =
-            OtherThreadFrames((pthread_t)(uintptr_t)other_thread, other_frames, 32);
-        std::fprintf(stderr, "  %s now (%d frames):\n", ThreadName(other_thread).c_str(),
-                     other_count);
-        for (int i = 0; i < other_count; ++i) {
-            std::fprintf(stderr, "    %-2d %p %s\n", i, other_frames[i],
-                         SymbolName(other_frames[i]).c_str());
+        if (other_thread) {
+            // Symbolised after OtherThreadFrames resumed the thread (dladdr may take a lock).
+            void* other_frames[32];
+            const int other_count =
+                OtherThreadFrames((pthread_t)(uintptr_t)other_thread, other_frames, 32);
+            std::fprintf(stderr, "  %s now (%d frames):\n", ThreadName(other_thread).c_str(),
+                         other_count);
+            for (int i = 0; i < other_count; ++i) {
+                std::fprintf(stderr, "    %-2d %p %s\n", i, other_frames[i],
+                             SymbolName(other_frames[i]).c_str());
+            }
         }
 #endif
     }
-    std::fprintf(stderr, "  %s (reporting):\n", ThreadName(self->thread).c_str());
+    std::fprintf(stderr, "  %s (reporting):\n", ThreadName(self_thread).c_str());
     void* frames[32];
     const int count = backtrace(frames, 32);
     backtrace_symbols_fd(frames, count, 2);

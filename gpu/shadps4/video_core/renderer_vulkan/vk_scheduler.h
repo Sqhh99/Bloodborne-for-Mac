@@ -38,6 +38,7 @@
 #include "video_core/renderer_metal/mtl_encoder.h"
 #include "video_core/renderer_metal/mtl_raster_util.h"
 #include "video_core/renderer_metal/mtl_timeline.h"
+#include "video_core/renderer_vulkan/vk_chunk_guard.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 
 namespace Vulkan {
@@ -1001,36 +1002,14 @@ private:
     /// walked). The report reads the other thread's ChunkUser (a thread-local) and pthread_t:
     /// fine for the long-lived GPU threads that record, undefined once that thread has exited.
     /// The guard costs two stores and one exchange per Record.
-    struct ChunkUser {
-        void* caller;
-        void* thread; ///< pthread_t
-    };
     std::atomic<ChunkUser*> chunk_user{nullptr};
-    [[nodiscard]] static ChunkUser& ThisChunkUser() noexcept {
-        static thread_local ChunkUser user{};
-        return user;
-    }
-    [[nodiscard]] static void* CurrentThreadHandle() noexcept {
-        return (void*)(uintptr_t)pthread_self(); // a pointer (macOS) or an integer (Linux)
-    }
     /// `previous_caller`: the reporting thread's caller before this guard, which is the caller
     /// found inside when the thread re-entered its own use (other == self).
     static void ReportChunkRace(const ChunkUser* other, const ChunkUser* self,
                                 void* previous_caller);
-    struct ChunkGuard {
-        Scheduler& s;
-        ChunkGuard(Scheduler& s_, void* caller) : s{s_} {
-            ChunkUser& user = ThisChunkUser();
-            void* const previous_caller = user.caller; // kept: a same-thread re-entry reports it
-            user.caller = caller;
-            user.thread = CurrentThreadHandle();
-            if (ChunkUser* other = s.chunk_user.exchange(&user, std::memory_order_acquire)) {
-                ReportChunkRace(other, &user, previous_caller);
-            }
-        }
-        ~ChunkGuard() {
-            s.chunk_user.store(nullptr, std::memory_order_release);
-        }
+    struct ChunkGuard : Vulkan::ChunkGuard {
+        ChunkGuard(Scheduler& s_, void* caller)
+            : Vulkan::ChunkGuard{s_.chunk_user, caller, &Scheduler::ReportChunkRace} {}
     };
     std::unique_ptr<RecordChunk> record_chunk;
     std::vector<std::unique_ptr<RecordChunk>> full_chunks;
