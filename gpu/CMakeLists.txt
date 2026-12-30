@@ -436,6 +436,10 @@ target_compile_options(mac-settings-test PRIVATE -UNDEBUG)
 add_executable(chunk-table-test EXCLUDE_FROM_ALL ../tests/test_chunk_table.cpp)
 target_include_directories(chunk-table-test PRIVATE shadps4)
 target_compile_options(chunk-table-test PRIVATE -UNDEBUG)
+# bbport: the scheduler's recording-chunk race guard (header-only; also run with -fsanitize=thread).
+add_executable(chunk-guard-test EXCLUDE_FROM_ALL ../tests/test_chunk_guard.cpp)
+target_include_directories(chunk-guard-test PRIVATE shadps4)
+target_compile_options(chunk-guard-test PRIVATE -UNDEBUG -Wall -Wextra -Werror)
 # bbport: BB_ARENA_LAYOUT=runs with real Metal (guest memory buffers per GPU run).
 add_executable(arena-layout-test EXCLUDE_FROM_ALL ../tests/test_arena_layout.cpp)
 target_include_directories(arena-layout-test PRIVATE shim shadps4 third_party/gcn/include)

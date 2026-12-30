@@ -157,6 +157,9 @@ if [[ ${1:-} == --test ]]; then
     /usr/bin/clang++ -std=c++20 -O1 -Wall -Wextra -Werror -Igpu/shim tests/test_mac_settings.cpp \
         gpu/shim/bbport_settings.cpp gpu/shim/bbport_mac_settings.cpp -o out/mac-settings-test
     out/mac-settings-test
+    /usr/bin/clang++ -std=c++20 -O2 -Wall -Wextra -Werror -Igpu/shadps4 tests/test_chunk_guard.cpp \
+        -o out/chunk-guard-test
+    out/chunk-guard-test
     "${PYTHON:-python3}" -m unittest discover -s tests -p test_mac_menu_assets.py
     "${PYTHON:-python3}" -m unittest discover -s tests -p test_exit_menu_assets.py
     "$CC" "${cflags[@]}" -I. -Isrc tests/test_mac_menu.c -o out/mac-menu-test
